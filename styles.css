@@ -615,3 +615,16 @@ body.dragging .zone[data-zone="lost"] {
 .enh-svg { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.2em; }
 .enh-mark .enh-svg { width: 100%; height: 100%; }
 .enh-svg svg { width: 100%; height: 100%; display: block; overflow: visible; }
+
+/* Hail enhancing all cards */
+.hail-mark { display: none; }
+body.hail-all .hail-mark { display: grid; }
+.hail-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.hail-toggle .seg { display: inline-flex; border: 1px solid var(--line, #3a4a66); border-radius: 8px; overflow: hidden; }
+.hail-toggle .seg button {
+  background: transparent; color: inherit; border: 0; padding: 4px 10px;
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+.hail-toggle .hail-no { background: rgba(255, 255, 255, 0.12); }
+body.hail-all .hail-toggle .hail-no { background: transparent; }
+body.hail-all .hail-toggle .hail-yes { background: #ffd27a; color: #1a1a1a; }

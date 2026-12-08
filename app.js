@@ -200,7 +200,7 @@ function applyEnhancements(json) {
 
 function enhancementChips(card) {
   const list = enh.byCard[card.key];
-  if (!list) return '';
+  if (!list) return hailMarks(card);
   const title = (e) => esc((e.half ? `${titleCase(e.half)}: ` : '') + e.label);
   // Stickers with a position sit exactly where they are on the physical card.
   const placed = list.filter((e) => e.pos).map((e) =>
@@ -209,7 +209,53 @@ function enhancementChips(card) {
   const loose = list.filter((e) => !e.pos);
   const chips = loose.length ? `<span class="enh-chips">${loose.map((e) =>
     `<span class="enh-chip" title="${title(e)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${enhIconHtml(e)}</span>`).join('')}</span>` : '';
-  return placed + chips;
+  return placed + chips + hailMarks(card, list.filter((e) => e.pos));
+}
+
+/* ------------------- Hail enhancing every card ---------------------- */
+
+// eslots.json: empty enhancement slots detected from the card art, as
+// [x, y] centres in fractions of the card size. Summon cards and
+// area-hex slots are left out. Hail (HA) can't use this on her own cards.
+const HAIL_KEY = 'frosty.hailAll.v1';
+const eslots = { cards: {} };
+let hailAll = localStorage.getItem(HAIL_KEY) === '1';
+
+async function loadEslots() {
+  try {
+    const res = await fetch('eslots.json?v=2');
+    if (res.ok) Object.assign(eslots, await res.json());
+  } catch (err) {
+    console.warn('No enhancement slot data:', err);
+  }
+}
+
+function setHailAll(on) {
+  hailAll = !!on;
+  localStorage.setItem(HAIL_KEY, hailAll ? '1' : '0');
+  document.body.classList.toggle('hail-all', hailAll);
+}
+
+// Always rendered; shown only while body.hail-all is set, so the toggle is instant.
+function hailMarks(card, placed = []) {
+  if (card.classId === 'HA') return '';
+  const pts = eslots.cards[card.key];
+  if (!pts) return '';
+  const SIZE = 0.075; // of card width, same as a real sticker
+  return pts.filter(([x, y]) => !placed.some((e) =>
+    Math.abs((e.pos.left + e.pos.size / 2) / 100 - x) < 0.05 &&
+    Math.abs((e.pos.top + (e.pos.size * 400 / 560) / 2) / 100 - y) < 0.05))
+    .map(([x, y]) => `<span class="enh-mark plus hail-mark" title="Hail: +1"
+      style="left:${((x - SIZE / 2) * 100).toFixed(2)}%;top:${((y - SIZE * 400 / 560 / 2) * 100).toFixed(2)}%;width:${SIZE * 100}%">+1</span>`).join('');
+}
+
+function hailControl(ch) {
+  if (ch.classId === 'HA') return '';
+  return `<span class="hail-toggle" title="Show +1 on every empty enhancement slot (not summon cards)">
+    <span class="muted">Is Hail enhancing all cards?</span>
+    <span class="seg">
+      <button class="hail-yes" data-action="hail-all" data-on="1">YES</button><button class="hail-no" data-action="hail-all" data-on="0">NO</button>
+    </span></span>`;
 }
 
 function enhancementsModal() {
@@ -696,6 +742,7 @@ function deckView(ch, cls) {
     <div class="toolbar">
       <span class="stat ${countCls}">${ch.deck.length} / ${ch.handSize} chosen</span>
       <span class="spacer"></span>
+      ${hailControl(ch)}
       ${sortControl(ch)}
       <button class="btn small" data-action="clear-deck" ${ch.deck.length ? '' : 'disabled'}>Clear</button>
     </div>
@@ -756,6 +803,7 @@ function playView(ch) {
       <span class="stat">${z.lost.length} lost</span>
       ${z.active.length ? `<span class="stat">${z.active.length} active</span>` : ''}
       <span class="spacer"></span>
+      ${hailControl(ch)}
       ${sortControl(ch)}
     </div>
     <p class="muted hint">Missed something? Drag any card to Active, Hand, Discard or Lost.
@@ -938,6 +986,7 @@ document.addEventListener('click', (e) => {
     case 'size-down': applyScale(cardScale - SCALE_STEP); break;
     case 'size-reset': applyScale(1); break;
     case 'enhancements': enhancementsModal(); break;
+    case 'hail-all': setHailAll(el.dataset.on === '1'); break;
     case 'refresh-data':
       loadData(true).then(() => { render(); toast('Card data refreshed'); })
         .catch(() => toast('Could not reach the card data'));
@@ -1179,8 +1228,9 @@ document.addEventListener('click', (e) => {
 
 /* ------------------------------- boot ------------------------------ */
 
+setHailAll(hailAll);
 loadData()
-  .then(() => Promise.all([loadEnhancements(), loadSlots()]))
+  .then(() => Promise.all([loadEnhancements(), loadSlots(), loadEslots()]))
   .then(render)
   .catch((err) => {
     console.error(err);
