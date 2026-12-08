@@ -142,6 +142,15 @@ const ENHANCEMENT_TYPES = {
   regenerate: ['♻', 'Regenerate'],
 };
 
+// Official-style artwork for enhancements that have it; others use the emoji.
+const ENHANCEMENT_SVGS = {
+  poison: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 578.7 578.7" aria-hidden="true"><path d="M300 584.35a14.52 14.52 0 0 1-10.38-4.35L20 310.38a14.67 14.67 0 0 1 0-20.76L289.62 20a14.65 14.65 0 0 1 20.76 0L580 289.62a14.67 14.67 0 0 1 0 20.76L310.38 580a14.52 14.52 0 0 1-10.38 4.35" style="fill:#7c7f67" transform="translate(-10.65 -10.65)"/><path d="M289.35 10.01a9.68 9.68 0 0 1 6.84 2.82l269.65 269.66a9.68 9.68 0 0 1 0 13.72L296.19 565.87a9.71 9.71 0 0 1-13.68 0L12.86 296.21a9.68 9.68 0 0 1 0-13.72L282.51 12.83a9.68 9.68 0 0 1 6.84-2.82m0-10a19.67 19.67 0 0 0-13.93 5.79L5.76 275.44a19.68 19.68 0 0 0 0 27.82l269.66 269.66a19.68 19.68 0 0 0 27.86 0l269.66-269.66a19.68 19.68 0 0 0 0-27.82L303.28 5.79A19.67 19.67 0 0 0 289.35 0" style="fill:#fff"/><path d="M458.55 261.45c-7.47-32.89-24.95-95.1-169.2-95.1s-161.71 62.21-169.22 95.1c-13.34 58.5 12.7 86.41 27.65 96.88C166.18 371.2 210 373.4 210 373.4s-5.91 40.77 0 47.57c13 14.94 141.45 16 158.72 0 6.63-6.08 0-47.57 0-47.57s43.82-2.2 62.18-15.07c14.94-10.47 41-38.38 27.65-96.88m-205.66 43a10 10 0 0 1 0 13.89 9.59 9.59 0 0 1-13.76 0l-.09-.09-24.57-27.56-24.12 27.79a10.56 10.56 0 0 1-7.35 2.91 10.4 10.4 0 0 1-7.34-2.91 9.74 9.74 0 0 1 0-14.31l.08-.09 27.86-24.27-27.58-24.46a10.38 10.38 0 0 1 0-14.1 9.29 9.29 0 0 1 13.67 0l24.74 27.73 24.27-27.82a10.41 10.41 0 0 1 14.44 0 9.94 9.94 0 0 1 0 14.31l-.08.09-27.78 24.27Zm55.68 62c-5.28 2.91-8.83-4.05-17.61-5.78-13.21-2.54-18.87 6.62-22.24 0-3.8-7.39 10.72-42.51 19.58-44.2s14.44 2.57 17.27 16c3.76 17.81 8.31 31 3 34m94.3-62a10 10 0 0 1 0 13.89 9.59 9.59 0 0 1-13.76 0l-.09-.09-24.56-27.56-24.11 27.77a10.72 10.72 0 0 1-14.69 0 9.85 9.85 0 0 1 0-14.31l.08-.09 27.86-24.27-27.6-24.46a10.4 10.4 0 0 1 0-14.1 9.24 9.24 0 0 1 6.84-3 9.34 9.34 0 0 1 6.84 3l24.73 27.73 24.28-27.82a10.4 10.4 0 0 1 14.43 0 9.94 9.94 0 0 1 0 14.31l-.08.09-27.78 24.27Z" style="fill:#fff"/></svg>',
+};
+
+function enhIconHtml(e) {
+  return e.svg ? `<span class="enh-svg">${e.svg}</span>` : esc(e.icon);
+}
+
 const enh = { byCard: {}, unmatched: [], updated: '' };
 
 function cardLookupKey(classId, name) {
@@ -154,6 +163,7 @@ function describeEnhancement(e) {
   const placed = Number.isFinite(e.x) && Number.isFinite(e.y);
   return {
     icon,
+    svg: ENHANCEMENT_SVGS[e.type] || '',
     label: e.label || label,
     half: e.half === 'bottom' ? 'bottom' : e.half === 'top' ? 'top' : '',
     pos: placed ? { left: (e.x / 400) * 100, top: (e.y / 560) * 100, size: ((e.size || 30) / 400) * 100 } : null,
@@ -194,11 +204,11 @@ function enhancementChips(card) {
   const title = (e) => esc((e.half ? `${titleCase(e.half)}: ` : '') + e.label);
   // Stickers with a position sit exactly where they are on the physical card.
   const placed = list.filter((e) => e.pos).map((e) =>
-    `<span class="enh-mark ${e.icon === '+1' ? 'plus' : ''}" title="${title(e)}"
-      style="left:${e.pos.left}%;top:${e.pos.top}%;width:${e.pos.size}%">${esc(e.icon)}</span>`).join('');
+    `<span class="enh-mark ${e.svg ? 'shape' : e.icon === '+1' ? 'plus' : ''}" title="${title(e)}"
+      style="left:${e.pos.left}%;top:${e.pos.top}%;width:${e.pos.size}%">${enhIconHtml(e)}</span>`).join('');
   const loose = list.filter((e) => !e.pos);
   const chips = loose.length ? `<span class="enh-chips">${loose.map((e) =>
-    `<span class="enh-chip" title="${title(e)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${esc(e.icon)}</span>`).join('')}</span>` : '';
+    `<span class="enh-chip" title="${title(e)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${enhIconHtml(e)}</span>`).join('')}</span>` : '';
   return placed + chips;
 }
 
@@ -212,7 +222,7 @@ function enhancementsModal() {
       <ul>${cards.map((c) => `<li>
         <button class="linkish" data-action="zoom" data-key="${esc(c.key)}"><strong>${esc(c.level)} · ${esc(c.name)}</strong></button>
         <span class="enh-list">${enh.byCard[c.key].map((e) =>
-          `<span class="enh-pill">${esc(e.icon)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</span>
+          `<span class="enh-pill">${enhIconHtml(e)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</span>
       </li>`).join('')}</ul>
     </section>`;
   }).join('');
@@ -855,7 +865,7 @@ function zoomCard(ch, key) {
     <h3>${esc(card.level)} · ${esc(card.name)} <span class="muted" style="font-weight:400">· initiative ${esc(card.initiative)}</span></h3>
     <img class="big" src="${esc(card.img)}" alt="${esc(card.name)}">
     ${enh.byCard[key] ? `<div class="enh-list">${enh.byCard[key].map((e) =>
-      `<span class="enh-pill">${esc(e.icon)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</div>` : ''}
+      `<span class="enh-pill">${enhIconHtml(e)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</div>` : ''}
     ${actions}
     <div class="row" style="justify-content:flex-end"><button class="btn" data-action="close">Close</button></div>`);
 }
