@@ -29,3 +29,10 @@ It's a static site with no build step:
 python -m http.server 8000
 # open http://localhost:8000
 ```
+
+## Chrome extension: real card art in the campaign app
+
+[Download Frosty-Cards-Art.zip](https://churchcody.github.io/Frosty-Cards/dist/Frosty-Cards-Art.zip)
+shows this same card art in place of the blank placeholder cards on
+gloomhaven.smigiel.us, including the play view. It only changes what your own
+browser shows. Install steps are in [extension/README.md](extension/README.md).

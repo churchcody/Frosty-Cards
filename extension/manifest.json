@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Frosty Cards Art",
+  "version": "1.0.0",
+  "description": "Shows the Gloomhaven 2nd Edition and Mercenary card art on gloomhaven.smigiel.us in place of the blank placeholder cards.",
+  "content_scripts": [
+    {
+      "matches": ["https://gloomhaven.smigiel.us/*"],
+      "js": ["card-data.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
