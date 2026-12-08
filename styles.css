@@ -494,6 +494,23 @@ body.dragging .zone[data-zone="lost"] {
   box-shadow: 0 0 8px rgba(255, 210, 122, 0.45);
 }
 .enh-half { font-size: 0.7em; color: var(--warn); }
+.enh-mark {
+  position: absolute;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #000;
+  border: 1px solid #fff;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  font-size: calc(var(--card-w) * 0.07);
+  box-shadow: 0 0 0 2px rgba(255, 210, 122, 0.9), 0 0 10px rgba(255, 210, 122, 0.8);
+  pointer-events: none;
+}
+.enh-mark.plus { font-size: calc(var(--card-w) * 0.06); letter-spacing: -0.5px; }
+
 .enh-btn { color: var(--warn); }
 .enh-group { border-left: 4px solid var(--class-colour); padding-left: 10px; }
 .enh-group h4 { margin: 4px 0 6px; display: flex; align-items: center; gap: 8px; }

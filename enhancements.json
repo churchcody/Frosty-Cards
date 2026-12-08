@@ -1,6 +1,12 @@
 {
-  "_how_to": "List enhanced cards under their class code (BR2, SS2, AN, ...). Card names are matched case-insensitively. half is top or bottom; type is one of: attack, move, range, heal, shield, retaliate, target, pierce, push, pull, jump, area, summon_hp, summon_move, summon_attack, summon_range, fire, ice, air, earth, light, dark, wild, poison, wound, muddle, immobilize, curse, bless, strengthen, ward, regenerate. Add a label to override the text shown.",
-  "_example": { "SS2": { "singing arrow": [{ "half": "top", "type": "attack" }] } },
-  "updated": "",
-  "cards": {}
+  "_how_to": "List enhanced cards under their class code (BR2, SS2, HA, ...). Card names are matched case-insensitively. half is top or bottom; type is plus1 or one of: attack, move, range, heal, shield, retaliate, target, pierce, push, pull, jump, area, summon_hp, summon_move, summon_attack, summon_range, fire, ice, air, earth, light, dark, wild, poison, wound, muddle, immobilize, curse, bless, strengthen, ward, regenerate. Optional x and y place the sticker on the card (400 x 560 card space, top-left corner of a 30-wide icon). Add a label to override the text shown.",
+  "source": "Party characters Soo, Hail, Darth Plagueis (The Wise) and D.U.S.K. in the campaign app; only Hail had enhancements.",
+  "updated": "2026-12-08",
+  "cards": {
+    "HA": {
+      "trial and success": [{ "half": "bottom", "type": "plus1", "x": 235, "y": 415 }],
+      "fleeting interest": [{ "half": "bottom", "type": "plus1", "x": 230, "y": 339 }],
+      "gather reagents": [{ "half": "top", "type": "poison", "x": 162, "y": 121 }]
+    }
+  }
 }

@@ -107,6 +107,7 @@ applyScale();
 // Enhancements are deployed with the site in enhancements.json, so every
 // player sees the same stickers. Types map to an icon and a readable label.
 const ENHANCEMENT_TYPES = {
+  plus1: ['+1', '+1'],
   attack: ['⚔', '+1 Attack'],
   move: ['🥾', '+1 Move'],
   range: ['🎯', '+1 Range'],
@@ -149,7 +150,14 @@ function cardLookupKey(classId, name) {
 
 function describeEnhancement(e) {
   const [icon, label] = ENHANCEMENT_TYPES[e.type] || ['✦', e.type || 'Enhancement'];
-  return { icon, label: e.label || label, half: e.half === 'bottom' ? 'bottom' : e.half === 'top' ? 'top' : '' };
+  // x/y (optional) place the sticker on the card, in a 400 x 560 card space.
+  const placed = Number.isFinite(e.x) && Number.isFinite(e.y);
+  return {
+    icon,
+    label: e.label || label,
+    half: e.half === 'bottom' ? 'bottom' : e.half === 'top' ? 'top' : '',
+    pos: placed ? { left: (e.x / 400) * 100, top: (e.y / 560) * 100, size: ((e.size || 30) / 400) * 100 } : null,
+  };
 }
 
 async function loadEnhancements() {
@@ -183,10 +191,15 @@ function applyEnhancements(json) {
 function enhancementChips(card) {
   const list = enh.byCard[card.key];
   if (!list) return '';
-  return `<span class="enh-chips">${list.map((e) => {
-    const where = e.half ? `${titleCase(e.half)}: ` : '';
-    return `<span class="enh-chip" title="${esc(where + e.label)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${esc(e.icon)}</span>`;
-  }).join('')}</span>`;
+  const title = (e) => esc((e.half ? `${titleCase(e.half)}: ` : '') + e.label);
+  // Stickers with a position sit exactly where they are on the physical card.
+  const placed = list.filter((e) => e.pos).map((e) =>
+    `<span class="enh-mark ${e.icon === '+1' ? 'plus' : ''}" title="${title(e)}"
+      style="left:${e.pos.left}%;top:${e.pos.top}%;width:${e.pos.size}%">${esc(e.icon)}</span>`).join('');
+  const loose = list.filter((e) => !e.pos);
+  const chips = loose.length ? `<span class="enh-chips">${loose.map((e) =>
+    `<span class="enh-chip" title="${title(e)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${esc(e.icon)}</span>`).join('')}</span>` : '';
+  return placed + chips;
 }
 
 function enhancementsModal() {
