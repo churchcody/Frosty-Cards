@@ -610,8 +610,8 @@ body.dragging .zone[data-zone="lost"] {
   background: none;
   border: 0;
   box-shadow: none;
-  filter: drop-shadow(0 0 3px rgba(255, 210, 122, 0.95)) drop-shadow(0 0 1px #000);
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.9));
 }
 .enh-svg { display: inline-block; width: 1.15em; height: 1.15em; vertical-align: -0.2em; }
 .enh-mark .enh-svg { width: 100%; height: 100%; }
-.enh-svg svg { width: 100%; height: 100%; display: block; }
+.enh-svg svg { width: 100%; height: 100%; display: block; overflow: visible; }
