@@ -102,6 +102,115 @@ function applyScale(next = cardScale) {
 
 applyScale();
 
+/* --------------------------- enhancements -------------------------- */
+
+// Enhancements are deployed with the site in enhancements.json, so every
+// player sees the same stickers. Types map to an icon and a readable label.
+const ENHANCEMENT_TYPES = {
+  attack: ['⚔', '+1 Attack'],
+  move: ['🥾', '+1 Move'],
+  range: ['🎯', '+1 Range'],
+  heal: ['✚', '+1 Heal'],
+  shield: ['🛡', '+1 Shield'],
+  retaliate: ['↩', '+1 Retaliate'],
+  target: ['👥', '+1 Target'],
+  pierce: ['🗡', '+1 Pierce'],
+  push: ['⇥', '+1 Push'],
+  pull: ['⇤', '+1 Pull'],
+  jump: ['🦘', 'Jump'],
+  area: ['⬢', '+1 Area hex'],
+  summon_hp: ['❤', '+1 Summon HP'],
+  summon_move: ['🥾', '+1 Summon Move'],
+  summon_attack: ['⚔', '+1 Summon Attack'],
+  summon_range: ['🎯', '+1 Summon Range'],
+  fire: ['🔥', 'Fire'],
+  ice: ['❄', 'Ice'],
+  air: ['💨', 'Air'],
+  earth: ['🌿', 'Earth'],
+  light: ['☀', 'Light'],
+  dark: ['🌑', 'Dark'],
+  wild: ['✳', 'Any element'],
+  poison: ['☠', 'Poison'],
+  wound: ['🩸', 'Wound'],
+  muddle: ['💫', 'Muddle'],
+  immobilize: ['⛓', 'Immobilize'],
+  curse: ['💀', 'Curse'],
+  bless: ['✨', 'Bless'],
+  strengthen: ['💪', 'Strengthen'],
+  ward: ['🔰', 'Ward'],
+  regenerate: ['♻', 'Regenerate'],
+};
+
+const enh = { byCard: {}, unmatched: [], updated: '' };
+
+function cardLookupKey(classId, name) {
+  return `${classId}|${String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
+}
+
+function describeEnhancement(e) {
+  const [icon, label] = ENHANCEMENT_TYPES[e.type] || ['✦', e.type || 'Enhancement'];
+  return { icon, label: e.label || label, half: e.half === 'bottom' ? 'bottom' : e.half === 'top' ? 'top' : '' };
+}
+
+async function loadEnhancements() {
+  let json = null;
+  try {
+    const res = await fetch(`enhancements.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (res.ok) json = await res.json();
+  } catch (err) {
+    console.warn('No enhancements loaded:', err);
+  }
+  applyEnhancements(json);
+}
+
+function applyEnhancements(json) {
+  enh.byCard = {};
+  enh.unmatched = [];
+  enh.updated = (json && json.updated) || '';
+  const byName = {};
+  for (const card of Object.values(db.cards)) byName[cardLookupKey(card.classId, card.name)] = card.key;
+  const classes = (json && json.cards) || {};
+  for (const [classId, cards] of Object.entries(classes)) {
+    for (const [name, list] of Object.entries(cards || {})) {
+      if (!Array.isArray(list) || !list.length) continue;
+      const key = byName[cardLookupKey(classId, name)];
+      if (key) enh.byCard[key] = list.map(describeEnhancement);
+      else enh.unmatched.push(`${classId}: ${name}`);
+    }
+  }
+}
+
+function enhancementChips(card) {
+  const list = enh.byCard[card.key];
+  if (!list) return '';
+  return `<span class="enh-chips">${list.map((e) => {
+    const where = e.half ? `${titleCase(e.half)}: ` : '';
+    return `<span class="enh-chip" title="${esc(where + e.label)}">${e.half ? `<span class="enh-half">${e.half === 'top' ? '▲' : '▼'}</span>` : ''}${esc(e.icon)}</span>`;
+  }).join('')}</span>`;
+}
+
+function enhancementsModal() {
+  const groups = db.classes.map((cls) => {
+    const cards = cls.cards.filter((c) => enh.byCard[c.key])
+      .sort((a, b) => levelRank(a.level) - levelRank(b.level) || a.name.localeCompare(b.name));
+    if (!cards.length) return '';
+    return `<section class="enh-group" style="--class-colour:${esc(cls.colour)}">
+      <h4>${classTile(cls)} ${esc(cls.name)} <span class="muted">· ${cards.length} card${cards.length === 1 ? '' : 's'}</span></h4>
+      <ul>${cards.map((c) => `<li>
+        <button class="linkish" data-action="zoom" data-key="${esc(c.key)}"><strong>${esc(c.level)} · ${esc(c.name)}</strong></button>
+        <span class="enh-list">${enh.byCard[c.key].map((e) =>
+          `<span class="enh-pill">${esc(e.icon)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</span>
+      </li>`).join('')}</ul>
+    </section>`;
+  }).join('');
+  const total = Object.keys(enh.byCard).length;
+  openModal(`
+    <h3>✦ Enhancements <span class="muted" style="font-weight:400">· ${total} card${total === 1 ? '' : 's'}${enh.updated ? ` · updated ${esc(enh.updated)}` : ''}</span></h3>
+    ${groups || '<p class="muted">No enhancements yet.</p>'}
+    ${enh.unmatched.length ? `<p class="banner bad" style="margin:0">Not matched to a card: ${enh.unmatched.map(esc).join(', ')}</p>` : ''}
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-action="close">Close</button></div>`, true);
+}
+
 /* ------------------------------ data ------------------------------- */
 
 const db = {
@@ -425,9 +534,10 @@ function cardHtml(card, opts = {}) {
         `<button class="btn ${a.cls || ''}" data-action="${a.action}" data-key="${esc(card.key)}"${a.extra || ''}>${esc(a.label)}</button>`
       ).join('')}</div>`
     : '';
-  return `<div class="${classes.join(' ')}">
+  return `<div class="${classes.join(' ')}" data-card="${esc(card.key)}">
     <button class="art" style="border:0;padding:0" data-action="${opts.tapAction || 'zoom'}" data-key="${esc(card.key)}" aria-label="${esc(card.name)}">
-      <img src="${esc(card.img)}" alt="${esc(card.name)}" loading="lazy">
+      <img src="${esc(card.img)}" alt="${esc(card.name)}" loading="lazy" draggable="false">
+      ${enhancementChips(card)}
     </button>
     <button class="zoom" data-action="zoom" data-key="${esc(card.key)}" aria-label="Zoom">🔍</button>
     ${badge}
@@ -527,7 +637,7 @@ function zoneSection(ch, zone, title, opts = {}) {
   const ordered = opts.keepOrder ? keys.map((k) => db.cards[k]).filter(Boolean) : cards;
   return `
     <h2>${esc(title)} <span class="count">${keys.length}</span>${opts.headerExtra || ''}</h2>
-    <div class="zone ${opts.zoneCls || ''}">
+    <div class="zone ${opts.zoneCls || ''}" data-zone="${zone}">
       ${ordered.length
         ? `<div class="cards ${opts.compact ? 'compact' : ''}">${ordered.map((card) => cardHtml(card, opts.cardOpts ? opts.cardOpts(card) : {})).join('')}</div>`
         : `<p class="empty">${esc(opts.emptyText || 'No cards')}</p>`}
@@ -557,11 +667,24 @@ function playView(ch) {
       ${z.active.length ? `<span class="stat">${z.active.length} active</span>` : ''}
       <span class="spacer"></span>
       ${sortControl(ch)}
-    </div>`;
+    </div>
+    <p class="muted hint">Missed something? Drag any card to Active, Hand, Discard or Lost.
+      On a phone, press and hold a card, then drag.</p>`;
 
   if (isExhausted(ch)) {
     out += `<div class="banner bad"><strong>Exhausted.</strong> You can't play two cards and can't rest.</div>`;
   }
+
+  out += zoneSection(ch, 'active', 'Active', {
+    compact: true,
+    emptyText: 'No active cards. Drag a card here to make it active.',
+    cardOpts: () => ({
+      actions: [
+        { label: 'Discard', action: 'move', extra: ' data-to="discard"' },
+        { label: 'Lost', action: 'move', extra: ' data-to="lost"', cls: 'danger' },
+      ],
+    }),
+  });
 
   if (turnInProgress) {
     out += zoneSection(ch, 'played', 'In play', {
@@ -597,18 +720,6 @@ function playView(ch) {
       };
     },
   });
-
-  if (z.active.length) {
-    out += zoneSection(ch, 'active', 'Active', {
-      compact: true,
-      cardOpts: () => ({
-        actions: [
-          { label: 'Discard', action: 'move', extra: ' data-to="discard"' },
-          { label: 'Lost', action: 'move', extra: ' data-to="lost"', cls: 'danger' },
-        ],
-      }),
-    });
-  }
 
   out += zoneSection(ch, 'discard', 'Discard', { compact: true, emptyText: 'No discarded cards' });
   out += zoneSection(ch, 'lost', 'Lost', { compact: true, emptyText: 'No lost cards' });
@@ -663,6 +774,8 @@ function zoomCard(ch, key) {
   openModal(`
     <h3>${esc(card.level)} · ${esc(card.name)} <span class="muted" style="font-weight:400">· initiative ${esc(card.initiative)}</span></h3>
     <img class="big" src="${esc(card.img)}" alt="${esc(card.name)}">
+    ${enh.byCard[key] ? `<div class="enh-list">${enh.byCard[key].map((e) =>
+      `<span class="enh-pill">${esc(e.icon)} ${e.half ? `${esc(titleCase(e.half))}: ` : ''}${esc(e.label)}</span>`).join('')}</div>` : ''}
     ${actions}
     <div class="row" style="justify-content:flex-end"><button class="btn" data-action="close">Close</button></div>`);
 }
@@ -734,6 +847,7 @@ document.addEventListener('click', (e) => {
     case 'size-up': applyScale(cardScale + SCALE_STEP); break;
     case 'size-down': applyScale(cardScale - SCALE_STEP); break;
     case 'size-reset': applyScale(1); break;
+    case 'enhancements': enhancementsModal(); break;
     case 'refresh-data':
       loadData(true).then(() => { render(); toast('Card data refreshed'); })
         .catch(() => toast('Could not reach the card data'));
@@ -856,9 +970,120 @@ document.addEventListener('keydown', (e) => {
 
 window.addEventListener('hashchange', () => { closeModal(); render(); });
 
+/* --------------------------- drag and drop ------------------------- */
+
+// Mouse: drag immediately. Touch: press and hold ~350ms, then drag, so
+// normal swipes still scroll the page.
+const DROP_ZONES = ['hand', 'active', 'discard', 'lost'];
+const drag = { pending: null, active: null, suppressClick: false };
+
+function dropZoneAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const zone = el && el.closest('.zone[data-zone]');
+  return zone && DROP_ZONES.includes(zone.dataset.zone) ? zone : null;
+}
+
+function startDrag() {
+  const p = drag.pending;
+  if (!p) return;
+  clearTimeout(p.timer);
+  const img = p.el.querySelector('img');
+  const ghost = document.createElement('img');
+  ghost.className = 'drag-ghost';
+  ghost.src = img ? img.src : '';
+  document.body.appendChild(ghost);
+  document.body.classList.add('dragging');
+  p.el.classList.add('drag-source');
+  drag.active = { ...p, ghost, over: null };
+  drag.pending = null;
+  if (navigator.vibrate && p.touch) navigator.vibrate(15);
+  moveDrag(p.x, p.y);
+}
+
+function moveDrag(x, y) {
+  const a = drag.active;
+  if (!a) return;
+  a.ghost.style.left = `${x}px`;
+  a.ghost.style.top = `${y}px`;
+  const zone = dropZoneAt(x, y);
+  if (zone !== a.over) {
+    if (a.over) a.over.classList.remove('drop-target');
+    if (zone) zone.classList.add('drop-target');
+    a.over = zone;
+  }
+  // Scroll the page when dragging near the top or bottom edge.
+  const edge = 70;
+  if (y < edge) window.scrollBy(0, -12);
+  else if (y > window.innerHeight - edge) window.scrollBy(0, 12);
+}
+
+function endDrag(drop) {
+  const p = drag.pending;
+  if (p) { clearTimeout(p.timer); drag.pending = null; }
+  const a = drag.active;
+  if (!a) return;
+  drag.active = null;
+  a.ghost.remove();
+  document.body.classList.remove('dragging');
+  document.querySelectorAll('.drop-target, .drag-source').forEach((el) =>
+    el.classList.remove('drop-target', 'drag-source'));
+  drag.suppressClick = true;
+  setTimeout(() => { drag.suppressClick = false; }, 80);
+  const ch = currentChar();
+  if (!drop || !a.over || !ch) return;
+  const to = a.over.dataset.zone;
+  if (zoneOf(ch, a.key) === to) return;
+  mutate(ch, (c) => moveAndMaybeEndTurn(c, a.key, to));
+  const card = db.cards[a.key];
+  toast(`${card ? card.name : 'Card'} → ${ZONE_LABEL[to]}`);
+}
+
+document.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || drag.active) return;
+  const r = route();
+  if (r.name !== 'char' || r.tab !== 'play') return;
+  if (e.target.closest('.card-actions, .zoom')) return;
+  const cardEl = e.target.closest('.card[data-card]');
+  if (!cardEl || !cardEl.closest('.zone[data-zone]')) return;
+  const touch = e.pointerType !== 'mouse';
+  drag.pending = { key: cardEl.dataset.card, el: cardEl, x: e.clientX, y: e.clientY, touch, timer: null };
+  if (touch) drag.pending.timer = setTimeout(startDrag, 350);
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (drag.active) { moveDrag(e.clientX, e.clientY); return; }
+  const p = drag.pending;
+  if (!p) return;
+  const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8;
+  if (!moved) return;
+  if (p.touch) endDrag(false); // a swipe: let the page scroll
+  else { p.x = e.clientX; p.y = e.clientY; startDrag(); }
+});
+
+document.addEventListener('pointerup', () => endDrag(true));
+document.addEventListener('pointercancel', () => { if (!drag.active || !drag.active.touch) endDrag(false); });
+
+// Touch drags: stop the page scrolling and track the finger directly.
+document.addEventListener('touchmove', (e) => {
+  if (!drag.active) return;
+  e.preventDefault();
+  const t = e.touches[0];
+  if (t) moveDrag(t.clientX, t.clientY);
+}, { passive: false });
+document.addEventListener('touchend', () => { if (drag.active) endDrag(true); });
+document.addEventListener('contextmenu', (e) => {
+  if (drag.active || drag.pending) e.preventDefault();
+});
+
+// Swallow the click that follows a drop.
+document.addEventListener('click', (e) => {
+  if (drag.suppressClick) { e.stopPropagation(); e.preventDefault(); drag.suppressClick = false; }
+}, true);
+
 /* ------------------------------- boot ------------------------------ */
 
 loadData()
+  .then(loadEnhancements)
   .then(render)
   .catch((err) => {
     console.error(err);

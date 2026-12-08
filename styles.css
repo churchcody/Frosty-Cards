@@ -436,3 +436,82 @@ select, input[type="text"], input[type="number"] {
   :root { --card-base: 150px; --compact-base: 110px; }
   .app { padding: 12px; padding-bottom: 140px; }
 }
+
+/* Hints */
+.hint { font-size: 13px; margin: 0 0 4px; }
+
+/* Drag and drop */
+.card { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.card img { -webkit-user-drag: none; }
+.card.drag-source { opacity: 0.35; }
+body.dragging { cursor: grabbing; }
+body.dragging .zone[data-zone="hand"],
+body.dragging .zone[data-zone="active"],
+body.dragging .zone[data-zone="discard"],
+body.dragging .zone[data-zone="lost"] {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+.zone.drop-target {
+  background: rgba(127, 209, 255, 0.16);
+  border-style: solid !important;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.drag-ghost {
+  position: fixed;
+  z-index: 50;
+  width: calc(120px * var(--scale));
+  pointer-events: none;
+  transform: translate(-50%, -60%) rotate(-4deg);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  opacity: 0.92;
+}
+
+/* Enhancements */
+.card .art { position: relative; }
+.enh-chips {
+  position: absolute;
+  left: 6%;
+  bottom: 4%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 88%;
+  pointer-events: none;
+}
+.enh-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  background: rgba(6, 18, 31, 0.85);
+  border: 1px solid var(--warn);
+  color: var(--text);
+  border-radius: 999px;
+  padding: calc(1px * var(--scale)) calc(6px * var(--scale));
+  font-size: calc(13px * var(--scale));
+  line-height: 1.3;
+  box-shadow: 0 0 8px rgba(255, 210, 122, 0.45);
+}
+.enh-half { font-size: 0.7em; color: var(--warn); }
+.enh-btn { color: var(--warn); }
+.enh-group { border-left: 4px solid var(--class-colour); padding-left: 10px; }
+.enh-group h4 { margin: 4px 0 6px; display: flex; align-items: center; gap: 8px; }
+.enh-group h4 img { width: 26px; height: 26px; object-fit: contain; }
+.enh-group ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.enh-group li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.enh-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.enh-pill {
+  font-size: 13px;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  padding: 1px 8px;
+  color: var(--warn);
+}
+.linkish { background: none; border: 0; padding: 0; color: var(--text); text-align: left; }
+.linkish:hover { color: var(--ice); }
+
+@media (max-width: 560px) {
+  .enh-btn .txt { display: none; }
+  .brand { font-size: 16px; }
+}
