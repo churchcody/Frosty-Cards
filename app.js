@@ -223,7 +223,7 @@ let hailAll = localStorage.getItem(HAIL_KEY) === '1';
 
 async function loadEslots() {
   try {
-    const res = await fetch('eslots.json?v=2');
+    const res = await fetch('eslots.json?v=3');
     if (res.ok) Object.assign(eslots, await res.json());
   } catch (err) {
     console.warn('No enhancement slot data:', err);
