@@ -1,0 +1,844 @@
+'use strict';
+
+/* ------------------------------------------------------------------
+ * Frosty Cards — ability card hand manager.
+ *
+ * Card data and art are loaded at runtime from the public
+ * cmlenius/gloomhaven-card-browser repository (the data behind
+ * gloomhavencards.com). Nothing is copied into this repo.
+ * Player state is saved in this browser's localStorage.
+ * ------------------------------------------------------------------ */
+
+const DATA_BASE = 'https://raw.githubusercontent.com/cmlenius/gloomhaven-card-browser/main/data/';
+const IMG_BASE = 'https://raw.githubusercontent.com/cmlenius/gloomhaven-card-browser/images/images/';
+
+const SOURCES = [
+  {
+    game: 'gh2',
+    label: 'Gloomhaven 2nd Edition',
+    chars: 'characters/gloomhaven-2nd-edition.json',
+    cards: 'character-abilities/gloomhaven-2nd-edition.json',
+  },
+  {
+    game: 'merc',
+    label: 'Mercenaries',
+    chars: 'characters/mercenary.json',
+    cards: 'character-abilities/mercenary.json',
+  },
+];
+
+const DATA_KEY = 'frosty.data.v1';
+const STATE_KEY = 'frosty.state.v1';
+const DATA_MAX_AGE = 24 * 60 * 60 * 1000;
+const HISTORY_LIMIT = 40;
+
+const ZONES = ['hand', 'played', 'active', 'discard', 'lost'];
+const ZONE_LABEL = {
+  hand: 'Hand',
+  played: 'In play',
+  active: 'Active',
+  discard: 'Discard',
+  lost: 'Lost',
+};
+
+/* ---------------------------- utilities ---------------------------- */
+
+const $ = (sel) => document.querySelector(sel);
+
+function esc(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function titleCase(text) {
+  return text.replace(/(^|[\s-])([a-z])/g, (_, sep, ch) => sep + ch.toUpperCase());
+}
+
+function prettyClassName(name) {
+  // "SilentKnife" -> "Silent Knife"
+  return name.replace(/([a-z])([A-Z])/g, '$1 $2');
+}
+
+function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+function levelRank(level) {
+  if (level === 'X') return 1.5;
+  if (level === 'M') return 10;
+  const n = Number(level);
+  return Number.isFinite(n) ? n : 11;
+}
+
+let toastTimer = null;
+function toast(message) {
+  const el = $('#toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+/* ------------------------------ data ------------------------------- */
+
+const db = {
+  classes: [], // [{id, game, gameLabel, name, altName, colour, icon, cards: []}]
+  byClass: {}, // id -> class
+  cards: {},   // key -> card
+};
+
+async function fetchJson(path) {
+  const res = await fetch(DATA_BASE + path, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function downloadData() {
+  const out = [];
+  for (const src of SOURCES) {
+    const [chars, cards] = await Promise.all([fetchJson(src.chars), fetchJson(src.cards)]);
+    out.push({ game: src.game, label: src.label, chars, cards });
+  }
+  return out;
+}
+
+async function loadData(force = false) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(DATA_KEY)); } catch { /* ignore */ }
+
+  let payload = cached && cached.payload;
+  const fresh = cached && Date.now() - cached.ts < DATA_MAX_AGE;
+
+  if (force || !fresh) {
+    try {
+      payload = await downloadData();
+      localStorage.setItem(DATA_KEY, JSON.stringify({ ts: Date.now(), payload }));
+    } catch (err) {
+      if (!payload) throw err;
+      console.warn('Using cached card data:', err);
+      toast('Offline: using saved card data');
+    }
+  }
+  buildDb(payload);
+}
+
+function buildDb(payload) {
+  db.classes = [];
+  db.byClass = {};
+  db.cards = {};
+
+  for (const src of payload) {
+    for (const c of src.chars) {
+      const cls = {
+        id: c.id,
+        game: src.game,
+        gameLabel: src.label,
+        name: prettyClassName(c.name),
+        altName: c.altName || '',
+        colour: c.colour || '#2a4a6e',
+        icon: `${IMG_BASE}icons/characters/${src.game}/${c.id}.png`,
+        cards: [],
+      };
+      db.classes.push(cls);
+      db.byClass[cls.id] = cls;
+    }
+    for (const raw of src.cards) {
+      const level = String(raw.level).trim();
+      if (level === '-' || !raw.image) continue; // card backs
+      const classId = raw.image.split('/')[2];
+      const cls = db.byClass[classId];
+      if (!cls) continue;
+      const initiative = String(raw.initiative).trim();
+      const card = {
+        key: raw.image,
+        classId,
+        name: titleCase(raw.name.trim()),
+        level,
+        initiative,
+        initNum: Number(initiative) || 0,
+        img: IMG_BASE + raw.image,
+      };
+      cls.cards.push(card);
+      db.cards[card.key] = card;
+    }
+  }
+}
+
+function defaultHandSize(classId) {
+  const cls = db.byClass[classId];
+  if (!cls) return 10;
+  return cls.cards.filter((c) => c.level === '1').length || 10;
+}
+
+/* ------------------------------ state ------------------------------ */
+
+let store = loadStore();
+
+function loadStore() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STATE_KEY));
+    if (parsed && parsed.chars) return parsed;
+  } catch { /* ignore */ }
+  return { chars: {}, order: [] };
+}
+
+function save() {
+  localStorage.setItem(STATE_KEY, JSON.stringify(store));
+}
+
+function emptyZones() {
+  return { hand: [], played: [], active: [], discard: [], lost: [] };
+}
+
+function newCharacter(classId, name, level) {
+  const id = uid();
+  store.chars[id] = {
+    id,
+    classId,
+    name: name || db.byClass[classId].name,
+    level,
+    handSize: defaultHandSize(classId),
+    deck: [],
+    sort: 'level',
+    inScenario: false,
+    zones: emptyZones(),
+    selected: [],
+    leader: null,
+    round: 1,
+    history: [],
+  };
+  store.order.unshift(id);
+  save();
+  return id;
+}
+
+function deleteCharacter(id) {
+  delete store.chars[id];
+  store.order = store.order.filter((x) => x !== id);
+  save();
+}
+
+function snapshot(ch) {
+  return JSON.stringify({ zones: ch.zones, selected: ch.selected, leader: ch.leader, round: ch.round });
+}
+
+/** Record undo history, apply a mutation, then save and re-render. */
+function mutate(ch, fn) {
+  const before = snapshot(ch);
+  fn(ch);
+  if (snapshot(ch) !== before) {
+    ch.history.push(before);
+    if (ch.history.length > HISTORY_LIMIT) ch.history.shift();
+  }
+  save();
+  render();
+}
+
+function undo(ch) {
+  const prev = ch.history.pop();
+  if (!prev) return;
+  Object.assign(ch, JSON.parse(prev));
+  save();
+  render();
+  toast('Undone');
+}
+
+function zoneOf(ch, key) {
+  return ZONES.find((z) => ch.zones[z].includes(key)) || null;
+}
+
+function moveCard(ch, key, to) {
+  for (const z of ZONES) ch.zones[z] = ch.zones[z].filter((k) => k !== key);
+  ch.zones[to].push(key);
+  ch.selected = ch.selected.filter((k) => k !== key);
+  if (ch.leader === key && to !== 'played') ch.leader = ch.zones.played[0] || null;
+  if (to === 'played' && !ch.leader) ch.leader = key;
+}
+
+/** Move a card; if it was the last card in play, the turn ends. */
+function moveAndMaybeEndTurn(ch, key, to) {
+  const wasPlayed = zoneOf(ch, key) === 'played';
+  moveCard(ch, key, to);
+  if (wasPlayed && to !== 'played' && ch.zones.played.length === 0) {
+    ch.round += 1;
+    ch.leader = null;
+    toast(`Round ${ch.round}`);
+  }
+}
+
+function startScenario(ch) {
+  ch.inScenario = true;
+  ch.zones = emptyZones();
+  ch.zones.hand = ch.deck.filter((k) => db.cards[k]);
+  ch.selected = [];
+  ch.leader = null;
+  ch.round = 1;
+  ch.history = [];
+  save();
+}
+
+function isExhausted(ch) {
+  const z = ch.zones;
+  return ch.inScenario && z.played.length === 0 && z.hand.length < 2 && z.discard.length < 2;
+}
+
+function sortedCards(keys, sort) {
+  const cards = keys.map((k) => db.cards[k]).filter(Boolean);
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const cmp = {
+    level: (a, b) => levelRank(a.level) - levelRank(b.level) || byName(a, b),
+    initiative: (a, b) => a.initNum - b.initNum || byName(a, b),
+    name: byName,
+  }[sort] || byName;
+  return cards.sort(cmp);
+}
+
+/* ------------------------------ routing ---------------------------- */
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (parts[0] === 'new') return { name: 'new' };
+  if (parts[0] === 'c' && store.chars[parts[1]]) {
+    return { name: 'char', id: parts[1], tab: parts[2] === 'deck' ? 'deck' : 'play' };
+  }
+  return { name: 'home' };
+}
+
+function go(hash) {
+  if (location.hash === hash) render();
+  else location.hash = hash;
+}
+
+/* ----------------------------- rendering --------------------------- */
+
+const ui = { newClass: null };
+
+function render() {
+  const r = route();
+  $('#topbar-extra').innerHTML = '';
+  if (r.name === 'new') renderNew();
+  else if (r.name === 'char') renderChar(store.chars[r.id], r.tab);
+  else renderHome();
+}
+
+function classTile(cls) {
+  return `<img src="${esc(cls.icon)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
+}
+
+function renderHome() {
+  const chars = store.order.map((id) => store.chars[id]).filter(Boolean);
+  const list = chars.length
+    ? `<div class="char-list">${chars.map((ch) => {
+        const cls = db.byClass[ch.classId];
+        if (!cls) return '';
+        const status = ch.inScenario
+          ? `In scenario · round ${ch.round} · ${ch.zones.hand.length} in hand`
+          : `${ch.deck.length}/${ch.handSize} cards chosen`;
+        return `<button class="char-tile" style="--class-colour:${esc(cls.colour)}" data-action="open" data-id="${ch.id}">
+          ${classTile(cls)}
+          <span>
+            <div class="name">${esc(ch.name)}</div>
+            <div class="sub">${esc(cls.name)} · Level ${ch.level}</div>
+            <div class="sub">${esc(status)}</div>
+          </span>
+        </button>`;
+      }).join('')}</div>`
+    : `<p class="empty">No characters yet. Add one to start building a hand.</p>`;
+
+  $('#app').innerHTML = `
+    <div class="toolbar">
+      <h2 style="margin:0">Characters</h2>
+      <span class="spacer"></span>
+      <button class="btn primary" data-action="new">+ New character</button>
+    </div>
+    ${list}
+    <p class="muted" style="margin-top:32px;font-size:13px">
+      Card data and art from <a href="https://gloomhavencards.com" target="_blank" rel="noopener" style="color:var(--ice)">gloomhavencards.com</a>.
+      Your characters are saved in this browser only.
+      <button class="btn small ghost" data-action="refresh-data">Refresh card data</button>
+    </p>`;
+}
+
+function renderNew() {
+  const groups = SOURCES.map((src) => {
+    const classes = db.classes.filter((c) => c.game === src.game);
+    return `<h2>${esc(src.label)}</h2>
+      <div class="class-grid">${classes.map((cls) => `
+        <button class="class-pick ${ui.newClass === cls.id ? 'selected' : ''}" data-action="pick-class" data-id="${cls.id}">
+          ${classTile(cls)}
+          <span>${esc(cls.name)}</span>
+          ${cls.altName ? `<span class="alt">${esc(cls.altName)}</span>` : ''}
+        </button>`).join('')}
+      </div>`;
+  }).join('');
+
+  const chosen = ui.newClass && db.byClass[ui.newClass];
+  $('#app').innerHTML = `
+    <div class="toolbar">
+      <button class="btn" data-action="home">← Back</button>
+      <h2 style="margin:0">New character</h2>
+    </div>
+    ${groups}
+    <form class="form" id="new-form">
+      <label>Character name
+        <input type="text" name="name" maxlength="40" placeholder="${esc(chosen ? chosen.name : 'Pick a class above')}">
+      </label>
+      <label>Level
+        <select name="level">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option>${n}</option>`).join('')}</select>
+      </label>
+      <button class="btn primary" type="submit" ${chosen ? '' : 'disabled'}>
+        ${chosen ? `Create ${esc(chosen.name)}` : 'Pick a class'}
+      </button>
+    </form>`;
+}
+
+function cardHtml(card, opts = {}) {
+  const classes = ['card'];
+  if (opts.selected) classes.push('selected');
+  if (opts.dim) classes.push('dim');
+  const badge = opts.badge ? `<span class="badge">${esc(opts.badge)}</span>` : '';
+  const actions = opts.actions
+    ? `<div class="card-actions">${opts.actions.map((a) =>
+        `<button class="btn ${a.cls || ''}" data-action="${a.action}" data-key="${esc(card.key)}"${a.extra || ''}>${esc(a.label)}</button>`
+      ).join('')}</div>`
+    : '';
+  return `<div class="${classes.join(' ')}">
+    <button class="art" style="border:0;padding:0" data-action="${opts.tapAction || 'zoom'}" data-key="${esc(card.key)}" aria-label="${esc(card.name)}">
+      <img src="${esc(card.img)}" alt="${esc(card.name)}" loading="lazy">
+    </button>
+    <button class="zoom" data-action="zoom" data-key="${esc(card.key)}" aria-label="Zoom">🔍</button>
+    ${badge}
+    <div class="label">
+      <span class="lvl">${esc(card.level)}</span>
+      <span class="nm">${esc(card.name)}</span>
+      <span class="ini">${esc(card.initiative)}</span>
+    </div>
+    ${actions}
+  </div>`;
+}
+
+function sortControl(ch) {
+  return `<label class="muted" style="font-size:13px">Sort
+    <select data-change="sort">
+      ${['level', 'initiative', 'name'].map((s) =>
+        `<option value="${s}" ${ch.sort === s ? 'selected' : ''}>${titleCase(s)}</option>`).join('')}
+    </select></label>`;
+}
+
+function renderChar(ch, tab) {
+  const cls = db.byClass[ch.classId];
+  if (!cls) {
+    $('#app').innerHTML = `<p class="empty">This class is no longer in the card data.</p>`;
+    return;
+  }
+  if (ch.inScenario) {
+    $('#topbar-extra').innerHTML = `<span class="stat">Round ${ch.round}</span>`;
+  }
+
+  const head = `
+    <div class="char-head" style="--class-colour:${esc(cls.colour)}">
+      ${classTile(cls)}
+      <div class="title">
+        <div class="name">${esc(ch.name)}</div>
+        <div class="muted">${esc(cls.name)} · ${esc(cls.gameLabel)}</div>
+      </div>
+      <label class="muted" style="font-size:13px">Level
+        <select data-change="level">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+          `<option ${ch.level === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      </label>
+      <label class="muted" style="font-size:13px">Hand size
+        <input type="number" min="1" max="20" value="${ch.handSize}" data-change="handSize" style="width:64px">
+      </label>
+      <button class="btn small ghost" data-action="rename">Rename</button>
+      <button class="btn small ghost danger" data-action="delete">Delete</button>
+    </div>
+    <nav class="tabs">
+      <button class="tab ${tab === 'deck' ? 'active' : ''}" data-action="tab" data-tab="deck">Choose hand (${ch.deck.length}/${ch.handSize})</button>
+      <button class="tab ${tab === 'play' ? 'active' : ''}" data-action="tab" data-tab="play">Play</button>
+    </nav>`;
+
+  $('#app').innerHTML = head + (tab === 'deck' ? deckView(ch, cls) : playView(ch));
+}
+
+function deckView(ch, cls) {
+  const eligible = cls.cards.filter((c) =>
+    c.level === 'X' || c.level === 'M' || Number(c.level) <= ch.level);
+  const hidden = cls.cards.length - eligible.length;
+  const full = ch.deck.length >= ch.handSize;
+  const sorted = sortedCards(eligible.map((c) => c.key), ch.sort);
+
+  const countCls = ch.deck.length === ch.handSize ? 'ok' : ch.deck.length > ch.handSize ? 'bad' : 'warn';
+
+  return `
+    <div class="toolbar">
+      <span class="stat ${countCls}">${ch.deck.length} / ${ch.handSize} chosen</span>
+      <span class="spacer"></span>
+      ${sortControl(ch)}
+      <button class="btn small" data-action="clear-deck" ${ch.deck.length ? '' : 'disabled'}>Clear</button>
+    </div>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">
+      Tap a card to add it to your hand or remove it. Showing levels 1, X and up to level ${ch.level}${hidden ? ` (${hidden} higher-level cards hidden)` : ''}.
+      ${ch.inScenario ? '<br><strong style="color:var(--warn)">A scenario is in progress. Changes apply when you start the next scenario.</strong>' : ''}
+    </p>
+    <div class="cards">
+      ${sorted.map((card) => {
+        const inDeck = ch.deck.includes(card.key);
+        return cardHtml(card, {
+          selected: inDeck,
+          dim: !inDeck && full,
+          badge: inDeck ? '✓ In hand' : '',
+          tapAction: 'toggle-deck',
+        });
+      }).join('')}
+    </div>
+    <div class="actionbar">
+      <button class="btn primary" data-action="start" ${ch.deck.length ? '' : 'disabled'}>
+        ${ch.inScenario ? 'Restart scenario with this hand' : 'Start scenario'}
+      </button>
+    </div>`;
+}
+
+function zoneSection(ch, zone, title, opts = {}) {
+  const keys = ch.zones[zone];
+  const cards = sortedCards(keys, opts.keepOrder ? null : ch.sort);
+  const ordered = opts.keepOrder ? keys.map((k) => db.cards[k]).filter(Boolean) : cards;
+  return `
+    <h2>${esc(title)} <span class="count">${keys.length}</span>${opts.headerExtra || ''}</h2>
+    <div class="zone ${opts.zoneCls || ''}">
+      ${ordered.length
+        ? `<div class="cards ${opts.compact ? 'compact' : ''}">${ordered.map((card) => cardHtml(card, opts.cardOpts ? opts.cardOpts(card) : {})).join('')}</div>`
+        : `<p class="empty">${esc(opts.emptyText || 'No cards')}</p>`}
+    </div>`;
+}
+
+function playView(ch) {
+  if (!ch.inScenario) {
+    return `
+      <div class="banner info">
+        Choose your ${ch.handSize} cards on the <strong>Choose hand</strong> tab, then start the scenario.
+      </div>
+      <div class="row">
+        <button class="btn" data-action="tab" data-tab="deck">Choose hand</button>
+        <button class="btn primary" data-action="start" ${ch.deck.length ? '' : 'disabled'}>Start scenario (${ch.deck.length} cards)</button>
+      </div>`;
+  }
+
+  const z = ch.zones;
+  const turnInProgress = z.played.length > 0;
+  const leader = ch.leader && db.cards[ch.leader];
+
+  let out = `<div class="toolbar">
+      <span class="stat">${z.hand.length} hand</span>
+      <span class="stat">${z.discard.length} discard</span>
+      <span class="stat">${z.lost.length} lost</span>
+      ${z.active.length ? `<span class="stat">${z.active.length} active</span>` : ''}
+      <span class="spacer"></span>
+      ${sortControl(ch)}
+    </div>`;
+
+  if (isExhausted(ch)) {
+    out += `<div class="banner bad"><strong>Exhausted.</strong> You can't play two cards and can't rest.</div>`;
+  }
+
+  if (turnInProgress) {
+    out += zoneSection(ch, 'played', 'In play', {
+      keepOrder: true,
+      zoneCls: 'played-zone',
+      headerExtra: leader ? ` <span class="stat ok">Initiative ${esc(leader.initiative)}</span>` : '',
+      cardOpts: (card) => ({
+        selected: card.key === ch.leader,
+        badge: card.key === ch.leader ? `Leads · ${card.initiative}` : '',
+        tapAction: 'lead',
+        actions: [
+          { label: 'Discard', action: 'resolve', extra: ' data-to="discard"' },
+          { label: 'Lost', action: 'resolve', extra: ' data-to="lost"', cls: 'danger' },
+          { label: 'Active', action: 'resolve', extra: ' data-to="active"' },
+        ],
+      }),
+    });
+    out += `<p class="muted" style="font-size:13px;margin:6px 0 0">Tap a played card to make it the leading card for initiative. Move each card when you're done with it.</p>`;
+  }
+
+  const selCount = ch.selected.length;
+  out += zoneSection(ch, 'hand', 'Hand', {
+    emptyText: 'Your hand is empty',
+    headerExtra: !turnInProgress && z.hand.length
+      ? ` <span class="count">· tap two cards to play</span>`
+      : '',
+    cardOpts: (card) => {
+      const idx = ch.selected.indexOf(card.key);
+      return {
+        selected: idx >= 0,
+        badge: idx >= 0 ? (idx === 0 ? `Lead · ${card.initiative}` : '2nd') : '',
+        tapAction: turnInProgress ? 'zoom' : 'select',
+      };
+    },
+  });
+
+  if (z.active.length) {
+    out += zoneSection(ch, 'active', 'Active', {
+      compact: true,
+      cardOpts: () => ({
+        actions: [
+          { label: 'Discard', action: 'move', extra: ' data-to="discard"' },
+          { label: 'Lost', action: 'move', extra: ' data-to="lost"', cls: 'danger' },
+        ],
+      }),
+    });
+  }
+
+  out += zoneSection(ch, 'discard', 'Discard', { compact: true, emptyText: 'No discarded cards' });
+  out += zoneSection(ch, 'lost', 'Lost', { compact: true, emptyText: 'No lost cards' });
+
+  const canPlay = !turnInProgress && selCount === 2;
+  const canRest = !turnInProgress && z.discard.length >= 2;
+  out += `
+    <div class="actionbar">
+      ${turnInProgress
+        ? `<span class="info">Move each played card to finish your turn</span>`
+        : `<button class="btn primary" data-action="play" ${canPlay ? '' : 'disabled'}>
+            ${selCount === 2 ? `Play · initiative ${esc(db.cards[ch.selected[0]].initiative)}` : `Play (${selCount}/2)`}
+          </button>`}
+      <button class="btn" data-action="short-rest" ${canRest ? '' : 'disabled'}>Short rest</button>
+      <button class="btn" data-action="long-rest" ${canRest ? '' : 'disabled'}>Long rest</button>
+      <button class="btn" data-action="undo" ${ch.history.length ? '' : 'disabled'}>Undo</button>
+      <button class="btn ghost danger" data-action="end-scenario">End scenario</button>
+    </div>`;
+
+  return out;
+}
+
+/* ------------------------------ modals ----------------------------- */
+
+function openModal(html, wide = false) {
+  const m = $('#modal');
+  m.innerHTML = `<div class="modal-body ${wide ? 'wide' : ''}" role="dialog" aria-modal="true">${html}</div>`;
+  m.hidden = false;
+}
+
+function closeModal() {
+  const m = $('#modal');
+  m.hidden = true;
+  m.innerHTML = '';
+}
+
+function zoomCard(ch, key) {
+  const card = db.cards[key];
+  if (!card) return;
+  const r = route();
+  let actions = '';
+  if (r.name === 'char' && r.tab === 'deck') {
+    const inDeck = ch.deck.includes(key);
+    actions = `<button class="btn primary" data-action="toggle-deck" data-key="${esc(key)}" data-close="1">
+      ${inDeck ? 'Remove from hand' : 'Add to hand'}</button>`;
+  } else if (r.name === 'char' && ch.inScenario) {
+    const current = zoneOf(ch, key);
+    actions = `<div class="muted" style="font-size:13px">Currently: <strong>${esc(ZONE_LABEL[current] || 'not in this scenario')}</strong>. Move to:</div>
+      <div class="row">${['hand', 'active', 'discard', 'lost'].filter((z) => z !== current).map((z) =>
+        `<button class="btn" data-action="move" data-to="${z}" data-key="${esc(key)}" data-close="1">${ZONE_LABEL[z]}</button>`).join('')}</div>`;
+  }
+  openModal(`
+    <h3>${esc(card.level)} · ${esc(card.name)} <span class="muted" style="font-weight:400">· initiative ${esc(card.initiative)}</span></h3>
+    <img class="big" src="${esc(card.img)}" alt="${esc(card.name)}">
+    ${actions}
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-action="close">Close</button></div>`);
+}
+
+function shortRest(ch, rerolled = false, exclude = null) {
+  let pool = ch.zones.discard.filter((k) => k !== exclude);
+  if (!pool.length) pool = ch.zones.discard;
+  const key = pool[Math.floor(Math.random() * pool.length)];
+  const card = db.cards[key];
+  openModal(`
+    <h3>Short rest</h3>
+    <p class="muted" style="margin:0">This card is randomly lost. All other discarded cards return to your hand.</p>
+    <img class="big" src="${esc(card.img)}" alt="${esc(card.name)}">
+    <div><strong>${esc(card.level)} · ${esc(card.name)}</strong></div>
+    <div class="row">
+      <button class="btn primary" data-action="short-rest-confirm" data-key="${esc(key)}">Lose this card</button>
+      ${rerolled ? '' : `<button class="btn" data-action="short-rest-reroll" data-key="${esc(key)}">Lose a different card (suffer 1 damage)</button>`}
+      <button class="btn ghost" data-action="close">Cancel</button>
+    </div>`);
+}
+
+function longRest(ch) {
+  const cards = sortedCards(ch.zones.discard, ch.sort);
+  openModal(`
+    <h3>Long rest <span class="muted" style="font-weight:400">· initiative 99</span></h3>
+    <p class="muted" style="margin:0">Pick one discarded card to lose. The rest return to your hand. Remember to heal 2 and refresh spent items.</p>
+    <div class="cards compact">${cards.map((card) => cardHtml(card, { tapAction: 'long-rest-pick' })).join('')}</div>
+    <div class="row" style="justify-content:flex-end"><button class="btn" data-action="close">Cancel</button></div>`, true);
+}
+
+function finishRest(ch, lostKey, endsTurn) {
+  mutate(ch, (c) => {
+    moveCard(c, lostKey, 'lost');
+    c.zones.hand.push(...c.zones.discard);
+    c.zones.discard = [];
+    c.selected = [];
+    if (endsTurn) c.round += 1;
+  });
+  closeModal();
+  const card = db.cards[lostKey];
+  toast(`Lost ${card ? card.name : 'a card'}${endsTurn ? ` · Round ${ch.round}` : ''}`);
+}
+
+/* ------------------------------ events ----------------------------- */
+
+function currentChar() {
+  const r = route();
+  return r.name === 'char' ? store.chars[r.id] : null;
+}
+
+document.addEventListener('click', (e) => {
+  const modal = $('#modal');
+  if (e.target === modal) { closeModal(); return; }
+
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const action = el.dataset.action;
+  const key = el.dataset.key;
+  const ch = currentChar();
+  const r = route();
+
+  if (el.dataset.close) closeModal();
+
+  switch (action) {
+    case 'home': closeModal(); go('#/'); break;
+    case 'new': ui.newClass = null; go('#/new'); break;
+    case 'open': go(`#/c/${el.dataset.id}`); break;
+    case 'close': closeModal(); break;
+    case 'refresh-data':
+      loadData(true).then(() => { render(); toast('Card data refreshed'); })
+        .catch(() => toast('Could not reach the card data'));
+      break;
+    case 'pick-class': {
+      ui.newClass = el.dataset.id;
+      const form = $('#new-form');
+      const keep = form ? { name: form.name.value, level: form.level.value } : null;
+      renderNew();
+      if (keep) { $('#new-form').name.value = keep.name; $('#new-form').level.value = keep.level; }
+      $('#new-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      break;
+    }
+    case 'tab': go(`#/c/${ch.id}/${el.dataset.tab}`); break;
+    case 'rename': {
+      const name = prompt('Character name', ch.name);
+      if (name && name.trim()) { ch.name = name.trim(); save(); render(); }
+      break;
+    }
+    case 'delete':
+      if (confirm(`Delete ${ch.name}? This can't be undone.`)) { deleteCharacter(ch.id); go('#/'); }
+      break;
+    case 'zoom': zoomCard(ch, key); break;
+    case 'toggle-deck': {
+      if (ch.deck.includes(key)) {
+        ch.deck = ch.deck.filter((k) => k !== key);
+      } else if (ch.deck.length >= ch.handSize) {
+        toast(`Hand is full (${ch.handSize}). Remove a card first.`);
+        break;
+      } else {
+        ch.deck.push(key);
+      }
+      save();
+      render();
+      break;
+    }
+    case 'clear-deck':
+      if (confirm('Remove all cards from your chosen hand?')) { ch.deck = []; save(); render(); }
+      break;
+    case 'start':
+      if (ch.inScenario && !confirm('Restart the scenario? All cards return to your hand.')) break;
+      if (ch.deck.length < ch.handSize &&
+          !confirm(`You've chosen ${ch.deck.length} of ${ch.handSize} cards. Start anyway?`)) break;
+      startScenario(ch);
+      go(`#/c/${ch.id}/play`);
+      break;
+    case 'end-scenario':
+      if (confirm('End the scenario? All cards return to your hand.')) {
+        ch.inScenario = false;
+        ch.zones = emptyZones();
+        ch.selected = [];
+        ch.leader = null;
+        ch.history = [];
+        save();
+        render();
+      }
+      break;
+    case 'select':
+      mutate(ch, (c) => {
+        if (c.selected.includes(key)) c.selected = c.selected.filter((k) => k !== key);
+        else if (c.selected.length < 2) c.selected.push(key);
+        else c.selected = [c.selected[0], key];
+      });
+      break;
+    case 'play':
+      mutate(ch, (c) => {
+        const [first, second] = c.selected;
+        moveCard(c, first, 'played');
+        moveCard(c, second, 'played');
+        c.leader = first;
+        c.selected = [];
+      });
+      break;
+    case 'lead':
+      mutate(ch, (c) => { c.leader = key; });
+      break;
+    case 'resolve':
+    case 'move':
+      mutate(ch, (c) => moveAndMaybeEndTurn(c, key, el.dataset.to));
+      break;
+    case 'undo': undo(ch); break;
+    case 'short-rest': shortRest(ch); break;
+    case 'short-rest-reroll': shortRest(ch, true, key); break;
+    case 'short-rest-confirm': finishRest(ch, key, false); break;
+    case 'long-rest': longRest(ch); break;
+    case 'long-rest-pick': finishRest(ch, key, true); break;
+    default: break;
+  }
+  if (r && action === 'tab') window.scrollTo(0, 0);
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (!el) return;
+  const ch = currentChar();
+  if (!ch) return;
+  const field = el.dataset.change;
+  if (field === 'sort') ch.sort = el.value;
+  if (field === 'level') ch.level = Number(el.value);
+  if (field === 'handSize') {
+    const n = Math.max(1, Math.min(20, Number(el.value) || ch.handSize));
+    ch.handSize = n;
+  }
+  save();
+  render();
+});
+
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'new-form') return;
+  e.preventDefault();
+  if (!ui.newClass) return;
+  const form = e.target;
+  const id = newCharacter(ui.newClass, form.name.value.trim(), Number(form.level.value));
+  go(`#/c/${id}/deck`);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#modal').hidden) closeModal();
+});
+
+window.addEventListener('hashchange', () => { closeModal(); render(); });
+
+/* ------------------------------- boot ------------------------------ */
+
+loadData()
+  .then(render)
+  .catch((err) => {
+    console.error(err);
+    $('#app').innerHTML = `<p class="empty">Couldn't load card data. Check your connection and reload.<br><small>${esc(err.message)}</small></p>`;
+  });
