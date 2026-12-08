@@ -11,7 +11,10 @@
   --ok: #7be0a6;
   --warn: #ffd27a;
   --radius: 10px;
-  --card-w: 150px;
+  --scale: 1;
+  --card-base: 190px;
+  --compact-base: 140px;
+  --card-w: calc(var(--card-base) * var(--scale));
   color-scheme: dark;
 }
 
@@ -53,6 +56,24 @@ button {
   color: var(--ice);
   padding: 0;
   white-space: nowrap;
+}
+
+.size-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.size-controls .btn { padding: 4px 10px; font-weight: 700; min-width: 36px; }
+.size-controls .pct {
+  min-width: 46px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  background: none;
+  border: 0;
+  padding: 4px 0;
 }
 
 .topbar-extra {
@@ -221,6 +242,7 @@ select, input[type="text"], input[type="number"] {
 .toolbar .spacer { flex: 1; }
 
 .stat {
+  white-space: nowrap;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -237,7 +259,7 @@ select, input[type="text"], input[type="number"] {
   grid-template-columns: repeat(auto-fill, minmax(var(--card-w), 1fr));
   gap: 10px;
 }
-.cards.compact { --card-w: 110px; }
+.cards.compact { --card-w: calc(var(--compact-base) * var(--scale)); }
 
 .card {
   position: relative;
@@ -273,8 +295,8 @@ select, input[type="text"], input[type="number"] {
   display: flex;
   gap: 6px;
   align-items: baseline;
-  padding: 6px 8px;
-  font-size: 13px;
+  padding: calc(6px * var(--scale)) calc(8px * var(--scale));
+  font-size: calc(14px * var(--scale));
   line-height: 1.2;
 }
 .card .lvl {
@@ -295,7 +317,7 @@ select, input[type="text"], input[type="number"] {
   background: var(--accent);
   color: #06121f;
   font-weight: 700;
-  font-size: 12px;
+  font-size: calc(12px * var(--scale));
   border-radius: 999px;
   padding: 2px 8px;
 }
@@ -303,12 +325,12 @@ select, input[type="text"], input[type="number"] {
   position: absolute;
   top: 6px;
   left: 6px;
-  width: 30px;
-  height: 30px;
+  width: calc(30px * var(--scale));
+  height: calc(30px * var(--scale));
   border-radius: 50%;
   border: 0;
   background: rgba(6, 18, 31, 0.75);
-  font-size: 14px;
+  font-size: calc(14px * var(--scale));
   display: grid;
   place-items: center;
 }
@@ -319,7 +341,7 @@ select, input[type="text"], input[type="number"] {
   padding: 0 6px 6px;
   flex-wrap: wrap;
 }
-.card-actions .btn { flex: 1; padding: 5px 4px; font-size: 12px; }
+.card-actions .btn { flex: 1; padding: calc(5px * var(--scale)) 4px; font-size: calc(13px * var(--scale)); }
 
 .zone {
   background: rgba(20, 38, 58, 0.5);
@@ -411,7 +433,6 @@ select, input[type="text"], input[type="number"] {
 .toast[hidden] { display: none; }
 
 @media (max-width: 560px) {
-  :root { --card-w: 120px; }
+  :root { --card-base: 150px; --compact-base: 110px; }
   .app { padding: 12px; padding-bottom: 140px; }
-  .cards.compact { --card-w: 96px; }
 }

@@ -31,6 +31,10 @@ const DATA_KEY = 'frosty.data.v1';
 const STATE_KEY = 'frosty.state.v1';
 const DATA_MAX_AGE = 24 * 60 * 60 * 1000;
 const HISTORY_LIMIT = 40;
+const SCALE_KEY = 'frosty.scale.v1';
+const SCALE_MIN = 0.6;
+const SCALE_MAX = 2;
+const SCALE_STEP = 0.1;
 
 const ZONES = ['hand', 'played', 'active', 'discard', 'lost'];
 const ZONE_LABEL = {
@@ -82,6 +86,21 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
 }
+
+/* ---------------------------- card size ---------------------------- */
+
+let cardScale = Number(localStorage.getItem(SCALE_KEY)) || 1;
+
+function applyScale(next = cardScale) {
+  cardScale = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, next)) * 10) / 10;
+  localStorage.setItem(SCALE_KEY, String(cardScale));
+  document.documentElement.style.setProperty('--scale', String(cardScale));
+  $('#size-pct').textContent = `${Math.round(cardScale * 100)}%`;
+  document.querySelector('[data-action="size-down"]').disabled = cardScale <= SCALE_MIN;
+  document.querySelector('[data-action="size-up"]').disabled = cardScale >= SCALE_MAX;
+}
+
+applyScale();
 
 /* ------------------------------ data ------------------------------- */
 
@@ -712,6 +731,9 @@ document.addEventListener('click', (e) => {
     case 'new': ui.newClass = null; go('#/new'); break;
     case 'open': go(`#/c/${el.dataset.id}`); break;
     case 'close': closeModal(); break;
+    case 'size-up': applyScale(cardScale + SCALE_STEP); break;
+    case 'size-down': applyScale(cardScale - SCALE_STEP); break;
+    case 'size-reset': applyScale(1); break;
     case 'refresh-data':
       loadData(true).then(() => { render(); toast('Card data refreshed'); })
         .catch(() => toast('Could not reach the card data'));

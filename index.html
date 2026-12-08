@@ -12,6 +12,11 @@
   <header class="topbar">
     <button class="brand" data-action="home" aria-label="Home">❄ Frosty Cards</button>
     <div id="topbar-extra" class="topbar-extra"></div>
+    <div class="size-controls" role="group" aria-label="Card size">
+      <button class="btn" data-action="size-down" aria-label="Smaller cards" title="Smaller cards">A−</button>
+      <button class="pct" id="size-pct" data-action="size-reset" title="Reset card size">100%</button>
+      <button class="btn" data-action="size-up" aria-label="Bigger cards" title="Bigger cards">A+</button>
+    </div>
   </header>
   <main id="app" class="app">
     <p class="loading">Loading card data…</p>
