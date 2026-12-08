@@ -11,12 +11,15 @@ A simple ability-card hand manager for **Gloomhaven 2nd Edition** classes and th
   - Long rest lets you choose which card to lose.
 - **Undo** any move, and tap 🔍 on any card to see it full size or move it to another pile.
 - **Exhaustion warning** when you can't play two cards or rest.
+- **Active cards** sit at the top and show a token on the card's use slots. Tap the left or right side of the card to move it.
+- **Drag and drop** between Hand, Active, Discard and Lost to fix mistakes (press and hold on a phone).
+- **Enhancements** from `enhancements.json` appear on the cards for every player.
 
 Characters are saved in your browser's local storage, so each player uses their own device.
 
 ## Data
 
-Card names, levels, initiatives and art load at runtime from the public [gloomhaven-card-browser](https://github.com/cmlenius/gloomhaven-card-browser) project (the data behind [gloomhavencards.com](https://gloomhavencards.com)). Card art is © Cephalofair Games. This repo contains no card images.
+Card names, levels, initiatives and art load at runtime from the public [gloomhaven-card-browser](https://github.com/cmlenius/gloomhaven-card-browser) project (the data behind [gloomhavencards.com](https://gloomhavencards.com)). Card art is © Cephalofair Games. This repo contains no card images. `slots.json` holds the positions of the use-slot circles, detected from the card art.
 
 ## Running locally
 

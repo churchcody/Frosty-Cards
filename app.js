@@ -364,7 +364,7 @@ function deleteCharacter(id) {
 }
 
 function snapshot(ch) {
-  return JSON.stringify({ zones: ch.zones, selected: ch.selected, leader: ch.leader, round: ch.round });
+  return JSON.stringify({ zones: ch.zones, selected: ch.selected, leader: ch.leader, round: ch.round, tokens: ch.tokens || {} });
 }
 
 /** Record undo history, apply a mutation, then save and re-render. */
@@ -398,6 +398,70 @@ function moveCard(ch, key, to) {
   ch.selected = ch.selected.filter((k) => k !== key);
   if (ch.leader === key && to !== 'played') ch.leader = ch.zones.played[0] || null;
   if (to === 'played' && !ch.leader) ch.leader = key;
+  ch.tokens = ch.tokens || {};
+  if (to === 'active' && slotTracks(key)) ch.tokens[key] = { t: 0, s: 0 };
+  else if (to !== 'active') delete ch.tokens[key];
+}
+
+/* ---------------------------- use slots ---------------------------- */
+
+// slots.json lists the use-slot circles on each card (detected from the
+// card art): tracks of [x, y] centres as fractions of the card size.
+const slotData = { r: 0.072, cards: {} };
+
+async function loadSlots() {
+  try {
+    const res = await fetch('slots.json?v=1');
+    if (res.ok) Object.assign(slotData, await res.json());
+  } catch (err) {
+    console.warn('No slot data:', err);
+  }
+}
+
+function slotTracks(key) {
+  const t = slotData.cards[key];
+  return t && t.length ? t : null;
+}
+
+function tokenOf(ch, key) {
+  const tracks = slotTracks(key);
+  if (!tracks) return null;
+  ch.tokens = ch.tokens || {};
+  const tok = ch.tokens[key] || { t: 0, s: 0 };
+  const t = Math.min(tok.t, tracks.length - 1);
+  const s = Math.min(tok.s, tracks[t].length - 1);
+  return { t, s, track: tracks[t], tracks };
+}
+
+function stepToken(ch, key, dir) {
+  const tok = tokenOf(ch, key);
+  if (!tok) return;
+  const next = tok.s + dir;
+  if (next < 0) return;
+  if (next >= tok.track.length) {
+    toast('Last slot used. Move the card when its effect ends.');
+    return;
+  }
+  mutate(ch, (c) => { c.tokens[key] = { t: tok.t, s: next }; });
+}
+
+function tokenHtml(ch, card) {
+  const tok = tokenOf(ch, card.key);
+  if (!tok) return '';
+  const [x, y] = tok.track[tok.s];
+  const cls = db.byClass[card.classId];
+  const d = slotData.r * 2 * 100;
+  const k = esc(card.key);
+  const switchBtn = tok.tracks.length > 1
+    ? `<button class="slot-switch" data-action="token-track" data-key="${k}" title="Use the ${tok.t === 0 ? 'bottom' : 'top'} track">${tok.t === 0 ? '▼' : '▲'}</button>`
+    : '';
+  const counter = `<span class="slot-count">Slot ${tok.s + 1} / ${tok.track.length}${switchBtn}</span>`;
+  return `<span class="slot-token" style="left:${x * 100}%;top:${y * 100}%;width:${d}%;--class-colour:${esc(cls ? cls.colour : '#7fd1ff')}">
+      ${cls ? `<img src="${esc(cls.icon)}" alt="" draggable="false">` : ''}
+    </span>
+    <button class="slot-step prev" data-action="token-prev" data-key="${k}" aria-label="Move token back" ${tok.s === 0 ? 'disabled' : ''}><span>‹</span></button>
+    <button class="slot-step next" data-action="token-next" data-key="${k}" aria-label="Move token forward"><span>›</span></button>
+    ${counter}`;
 }
 
 /** Move a card; if it was the last card in play, the turn ends. */
@@ -548,10 +612,13 @@ function cardHtml(card, opts = {}) {
       ).join('')}</div>`
     : '';
   return `<div class="${classes.join(' ')}" data-card="${esc(card.key)}">
-    <button class="art" style="border:0;padding:0" data-action="${opts.tapAction || 'zoom'}" data-key="${esc(card.key)}" aria-label="${esc(card.name)}">
-      <img src="${esc(card.img)}" alt="${esc(card.name)}" loading="lazy" draggable="false">
-      ${enhancementChips(card)}
-    </button>
+    <div class="art-wrap">
+      <button class="art" style="border:0;padding:0" data-action="${opts.tapAction || 'zoom'}" data-key="${esc(card.key)}" aria-label="${esc(card.name)}">
+        <img src="${esc(card.img)}" alt="${esc(card.name)}" loading="lazy" draggable="false">
+        ${enhancementChips(card)}
+      </button>
+      ${opts.token || ''}
+    </div>
     <button class="zoom" data-action="zoom" data-key="${esc(card.key)}" aria-label="Zoom">🔍</button>
     ${badge}
     <div class="label">
@@ -689,9 +756,9 @@ function playView(ch) {
   }
 
   out += zoneSection(ch, 'active', 'Active', {
-    compact: true,
     emptyText: 'No active cards. Drag a card here to make it active.',
-    cardOpts: () => ({
+    cardOpts: (card) => ({
+      token: tokenHtml(ch, card),
       actions: [
         { label: 'Discard', action: 'move', extra: ' data-to="discard"' },
         { label: 'Lost', action: 'move', extra: ' data-to="lost"', cls: 'danger' },
@@ -934,6 +1001,13 @@ document.addEventListener('click', (e) => {
         c.selected = [];
       });
       break;
+    case 'token-prev': stepToken(ch, key, -1); break;
+    case 'token-next': stepToken(ch, key, 1); break;
+    case 'token-track': {
+      const tok = tokenOf(ch, key);
+      if (tok) mutate(ch, (c) => { c.tokens[key] = { t: (tok.t + 1) % tok.tracks.length, s: 0 }; });
+      break;
+    }
     case 'lead':
       mutate(ch, (c) => { c.leader = key; });
       break;
@@ -1055,7 +1129,7 @@ document.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 || drag.active) return;
   const r = route();
   if (r.name !== 'char' || r.tab !== 'play') return;
-  if (e.target.closest('.card-actions, .zoom')) return;
+  if (e.target.closest('.card-actions, .zoom, .slot-step, .slot-switch')) return;
   const cardEl = e.target.closest('.card[data-card]');
   if (!cardEl || !cardEl.closest('.zone[data-zone]')) return;
   const touch = e.pointerType !== 'mouse';
@@ -1096,7 +1170,7 @@ document.addEventListener('click', (e) => {
 /* ------------------------------- boot ------------------------------ */
 
 loadData()
-  .then(loadEnhancements)
+  .then(() => Promise.all([loadEnhancements(), loadSlots()]))
   .then(render)
   .catch((err) => {
     console.error(err);

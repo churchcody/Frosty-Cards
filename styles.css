@@ -532,3 +532,75 @@ body.dragging .zone[data-zone="lost"] {
   .enh-btn .txt { display: none; }
   .brand { font-size: 16px; }
 }
+
+/* Use-slot token on active cards */
+.art-wrap { position: relative; }
+.slot-token {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #ffe9b0 30%, var(--class-colour) 75%);
+  border: 3px solid #ffd27a;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.7), 0 0 18px 4px rgba(255, 210, 122, 0.95);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: left 0.18s ease, top 0.18s ease;
+}
+.slot-token img { width: 70%; height: 70%; object-fit: contain; filter: drop-shadow(0 0 2px #000); }
+.slot-step {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 26%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #fff;
+  font-size: calc(var(--card-w) * 0.16);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+}
+.slot-step span {
+  display: grid;
+  place-items: center;
+  width: 1.1em;
+  height: 1.1em;
+  line-height: 1;
+  border-radius: 50%;
+  background: rgba(6, 18, 31, 0.7);
+  opacity: 0.8;
+  transition: opacity 0.15s, background 0.15s;
+}
+.slot-step.prev { left: 0; justify-content: flex-start; padding-left: 3%; }
+.slot-step.next { right: 0; justify-content: flex-end; padding-right: 3%; }
+.slot-step:hover span, .slot-step:active span { opacity: 1; background: rgba(127, 209, 255, 0.45); }
+.slot-step:disabled { cursor: default; }
+.slot-step:disabled span { opacity: 0.15; }
+.slot-count {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  background: rgba(6, 18, 31, 0.88);
+  color: var(--warn);
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: calc(12px * var(--scale));
+  font-weight: 700;
+  z-index: 1;
+}
+.slot-switch {
+  border: 0;
+  background: none;
+  color: var(--ice);
+  padding: 0 2px;
+  font-size: inherit;
+}
