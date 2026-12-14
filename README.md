@@ -30,9 +30,13 @@ python -m http.server 8000
 # open http://localhost:8000
 ```
 
-## Chrome extension: real card art in the campaign app
+## Browser extension: real card art in the campaign app
 
-[Download Frosty-Cards-Art.zip](https://churchcody.github.io/Frosty-Cards/dist/Frosty-Cards-Art.zip)
-shows this same card art in place of the blank placeholder cards on
+Shows this same card art in place of the blank placeholder cards on
 gloomhaven.smigiel.us, including the play view. It only changes what your own
-browser shows. Install steps are in [extension/README.md](extension/README.md).
+browser shows.
+
+- **Chrome / Edge:** [Frosty-Cards-Art.zip](https://churchcody.github.io/Frosty-Cards/dist/Frosty-Cards-Art.zip),
+  install steps in [extension/README.md](extension/README.md)
+- **Firefox:** [Frosty-Cards-Art-Firefox.xpi](https://churchcody.github.io/Frosty-Cards/dist/Frosty-Cards-Art-Firefox.xpi),
+  install steps in [extension/README-firefox.md](extension/README-firefox.md)

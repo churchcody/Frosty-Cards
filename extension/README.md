@@ -29,10 +29,16 @@ art from [gloomhaven-card-browser](https://github.com/cmlenius/gloomhaven-card-b
 swaps the image, and hides the app's text (the real art already shows it).
 Cards it doesn't recognise are left alone.
 
-## Updating the card list
+Using Firefox? See [README-firefox.md](README-firefox.md).
 
-`card-data.js` is generated. To refresh it after new art is added:
+## Building
+
+`card-data.js` is generated. To refresh it after new art is added, then
+rebuild both downloads (Chrome zip and Firefox .xpi) into `dist/`:
 
 ```
 python build_data.py
+python package.py
 ```
+
+Keep the version in `manifest.json` and `manifest.firefox.json` the same.
